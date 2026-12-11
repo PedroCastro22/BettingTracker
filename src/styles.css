@@ -581,11 +581,15 @@ td small {
 }
 
 .recent-form-table .opta-team-col {
-  width: 52%;
+  width: 36%;
+}
+
+.recent-form-table .opta-season-col {
+  width: 16%;
 }
 
 .recent-form-table .opta-recent-col {
-  width: 24%;
+  width: 16%;
 }
 
 /* Darker header rule echoes the screenshot's table separation. */
