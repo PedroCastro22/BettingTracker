@@ -1,27 +1,5 @@
 // Teams grouped by competition for the manual match form dropdowns.
 export const teamsByCompetition = {
-    'Brasileirao': [
-        'Athletico Paranaense',
-        'Atlético Mineiro',
-        'Bahia',
-        'Botafogo',
-        'Bragantino',
-        'Chapecoense',
-        'Corinthians',
-        'Coritiba',
-        'Cruzeiro',
-        'Flamengo',
-        'Fluminense',
-        'Grêmio',
-        'Internacional',
-        'Mirassol',
-        'Palmeiras',
-        'Remo',
-        'Santos',
-        'São Paulo',
-        'Vasco da Gama',
-        'Vitória'
-    ],
     'La Liga': [
         'Alaves',
         'Athletic Bilbao',

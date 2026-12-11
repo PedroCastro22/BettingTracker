@@ -26,6 +26,7 @@ const exampleJson = `{
   "teams": [
     {
       "team": "Barcelona",
+      "matchesPlayed": 5,
       "attacking": { "avgXg": 2.34, "goalsVsXg": 0.19, "avgShots": 18.5, "avgShotsOnTarget": 6.78 },
       "defending": { "avgXg": 1.03, "goalsVsXg": -0.08, "avgShots": 10.7, "avgShotsOnTarget": 3.6 }
     }
@@ -70,6 +71,42 @@ function readFirstNumber(source: Record<string, unknown>, keys: string[]): numbe
   return 0;
 }
 
+function readFirstOptionalNumber(source: Record<string, unknown>, keys: string[]): number | undefined {
+  for (const key of keys) {
+    if (source[key] !== undefined) {
+      return optionalNumber(source[key]);
+    }
+  }
+
+  const normalizedEntries = Object.entries(source).map(([key, value]) => [
+    key.replace(/[^a-z0-9]/gi, '').toLowerCase(),
+    value,
+  ]);
+
+  for (const key of keys) {
+    const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const match = normalizedEntries.find(([entryKey]) => entryKey === normalizedKey);
+    if (match) {
+      return optionalNumber(match[1]);
+    }
+  }
+
+  return undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && !Number.isNaN(value)) {
+    return value;
+  }
+
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isNaN(parsed) ? undefined : parsed;
+  }
+
+  return undefined;
+}
+
 // Read required season-average metrics from either nested or flat JSON data.
 function metricFromObject(source: Record<string, unknown>, prefix = ''): OptaMetricSet {
   const titlePrefix = prefix ? prefix[0].toUpperCase() + prefix.slice(1) : '';
@@ -108,6 +145,18 @@ function metricFromObject(source: Record<string, unknown>, prefix = ''): OptaMet
       'sot',
       'sotPerMatch',
     ]),
+    matchesPlayed: readFirstOptionalNumber(source, [
+      `${prefix}MatchesPlayed`,
+      `${prefix}MatchCount`,
+      `${prefix}GamesPlayed`,
+      `${titlePrefix}MatchesPlayed`,
+      `${titlePrefix}MatchCount`,
+      `${titlePrefix}GamesPlayed`,
+      'matchesPlayed',
+      'matchCount',
+      'gamesPlayed',
+      'played',
+    ]),
   };
 }
 
@@ -135,11 +184,21 @@ function normalizeStatsEntry(value: unknown, index: number): OptaTeamStats {
         ? (item.defense as Record<string, unknown>)
         : item;
 
+  const rootMatchesPlayed = readFirstOptionalNumber(item, ['matchesPlayed', 'matchCount', 'gamesPlayed', 'played']);
+  const attacking = metricFromObject(attackingSource, attackingSource === item ? 'attacking' : '');
+  const defending = metricFromObject(defendingSource, defendingSource === item ? 'defending' : '');
+
   return {
     id: typeof item.id === 'string' && item.id.trim() ? item.id : crypto.randomUUID(),
     team,
-    attacking: metricFromObject(attackingSource, attackingSource === item ? 'attacking' : ''),
-    defending: metricFromObject(defendingSource, defendingSource === item ? 'defending' : ''),
+    attacking: {
+      ...attacking,
+      matchesPlayed: attacking.matchesPlayed ?? rootMatchesPlayed,
+    },
+    defending: {
+      ...defending,
+      matchesPlayed: defending.matchesPlayed ?? rootMatchesPlayed,
+    },
   };
 }
 
@@ -169,7 +228,20 @@ function parseRecentFormJson(value: string): OptaCompetitionStats {
 }
 
 function formatCompetitionStatsJson(payload: OptaCompetitionStats): string {
-  return JSON.stringify(payload, null, 2);
+  return JSON.stringify(
+    {
+      competition: payload.competition,
+      teams: payload.teams.map((team) => ({
+        id: team.id,
+        team: team.team,
+        matchesPlayed: team.attacking.matchesPlayed ?? team.defending.matchesPlayed ?? null,
+        attacking: team.attacking,
+        defending: team.defending,
+      })),
+    },
+    null,
+    2,
+  );
 }
 
 function normalizeTeamName(value: string): string {
@@ -672,30 +744,41 @@ function RecentFormTable({
         <table className="opta-table recent-form-table">
           <colgroup>
             <col className="opta-team-col" />
+            <col className="opta-season-col" />
             <col className="opta-recent-col" />
+            <col className="opta-season-col" />
             <col className="opta-recent-col" />
           </colgroup>
           <thead>
             <tr>
               <th>Team</th>
-              <th>Last 5 match avg {isDefending ? 'shots allowed' : 'shots'}</th>
-              <th>Last 5 match avg {isDefending ? 'SOT allowed' : 'SOT'}</th>
+              <th>Season avg {isDefending ? 'shots allowed' : 'shots'}</th>
+              <th>Last 5 avg {isDefending ? 'shots allowed' : 'shots'}</th>
+              <th>Season avg {isDefending ? 'SOT allowed' : 'SOT'}</th>
+              <th>Last 5 avg {isDefending ? 'SOT allowed' : 'SOT'}</th>
             </tr>
           </thead>
           <tbody>
-            {stats.map((team) => (
-              <tr key={team.id}>
-                <td>
-                  <strong>{team.team || 'Unnamed team'}</strong>
-                </td>
-                <td className="readonly-stat" title="Uses season average until five valid team-level tracker matches are saved">
-                  {formatRecentAverage(recentAverages[team.id]?.avgShots)}
-                </td>
-                <td className="readonly-stat" title="Uses season average until five valid team-level tracker matches are saved">
-                  {formatRecentAverage(recentAverages[team.id]?.avgShotsOnTarget)}
-                </td>
-              </tr>
-            ))}
+            {stats.map((team) => {
+              const seasonAverages = isDefending ? team.defending : team.attacking;
+              const recent = recentAverages[team.id];
+
+              return (
+                <tr key={team.id}>
+                  <td>
+                    <strong>{team.team || 'Unnamed team'}</strong>
+                  </td>
+                  <td className="readonly-stat">{formatRecentAverage(seasonAverages.avgShots)}</td>
+                  <td className="readonly-stat" title="Uses season average until five valid team-level tracker matches are saved">
+                    {formatRecentAverage(recent?.avgShots)}
+                  </td>
+                  <td className="readonly-stat">{formatRecentAverage(seasonAverages.avgShotsOnTarget)}</td>
+                  <td className="readonly-stat" title="Uses season average until five valid team-level tracker matches are saved">
+                    {formatRecentAverage(recent?.avgShotsOnTarget)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 

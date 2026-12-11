@@ -32,3 +32,6 @@ Thumbs.db
 
 # Data
 src/data/database.json
+
+# VS Code
+.vscode/

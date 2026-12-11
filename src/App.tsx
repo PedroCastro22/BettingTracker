@@ -21,6 +21,7 @@ import {
 } from './storage';
 import type { Match, MatchFilters, OptaStatsByCompetition } from './types';
 import { calculateMatchResults } from './utils/predictions';
+import { removeSeasonStatsForMatch, updateSeasonStatsForSavedMatch } from './utils/seasonStats';
 
 // Default filter state for the match tracker tab.
 const defaultFilters: MatchFilters = {
@@ -91,15 +92,36 @@ export function App() {
 
   // Shared save handler supports both manual form saves and Opta-generated predictions.
   function handleSave(match: Match) {
+    const previousMatch = matches.find((item) => item.id === match.id);
+    const seasonStatsUpdate = updateSeasonStatsForSavedMatch(optaStats, match, previousMatch);
+    const matchToSave: Match = {
+      ...match,
+      seasonStatsApplied: seasonStatsUpdate.applied,
+    };
+
+    if (seasonStatsUpdate.changed) {
+      setOptaStats(seasonStatsUpdate.statsByCompetition);
+    }
+
     setMatches((current) => {
-      const existing = current.some((item) => item.id === match.id);
-      return existing ? current.map((item) => (item.id === match.id ? match : item)) : [match, ...current];
+      const existing = current.some((item) => item.id === matchToSave.id);
+      return existing
+        ? current.map((item) => (item.id === matchToSave.id ? matchToSave : item))
+        : [matchToSave, ...current];
     });
     setEditingMatch(null);
   }
 
   // Removing a match also clears the edit form if that same match was being edited.
   function handleDelete(id: string) {
+    const existingMatch = matches.find((match) => match.id === id);
+    if (existingMatch?.seasonStatsApplied) {
+      const seasonStatsUpdate = removeSeasonStatsForMatch(optaStats, existingMatch);
+      if (seasonStatsUpdate.changed) {
+        setOptaStats(seasonStatsUpdate.statsByCompetition);
+      }
+    }
+
     setMatches((current) => current.filter((match) => match.id !== id));
     if (editingMatch?.id === id) {
       setEditingMatch(null);

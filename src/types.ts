@@ -31,6 +31,7 @@ export type Match = {
   actualAwayShotsOnTarget?: number;
   actualTotalShots?: number;
   actualShotsOnTarget?: number;
+  seasonStatsApplied?: boolean;
 };
 
 // Calculated result summary for each prediction category on a match.
@@ -61,6 +62,7 @@ export type OptaMetricSet = {
   goalsVsXg: number;
   avgShots: number;
   avgShotsOnTarget: number;
+  matchesPlayed?: number;
 };
 
 // A team's Opta profile keeps attacking and defending stats side by side.
