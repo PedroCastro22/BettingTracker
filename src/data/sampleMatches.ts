@@ -1,4 +1,4 @@
-import type { Match } from '../types';
+import type { Match } from '../types.ts';
 
 // Seed data shown on first load before the user has saved local matches.
 export const sampleMatches: Match[] = [

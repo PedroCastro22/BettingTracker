@@ -1,20 +1,20 @@
-import { sampleMatches } from './data/sampleMatches';
-import { competitions, teamsByCompetition } from './data/competition';
+import { sampleMatches } from './data/sampleMatches.ts';
+import { competitions, teamsByCompetition } from './data/competition.ts';
+import { LOCAL_STORAGE_PREFIX } from './storageKeys.ts';
 import type {
   Match,
   OptaCompetitionStats,
   OptaStatsByCompetition,
   OptaTeamStats,
   PredictionDatabaseMetadata,
-} from './types';
+} from './types.ts';
 
 // LocalStorage keys are namespaced so match rows and Opta team profiles do not collide.
-const STORAGE_KEY = 'football-prediction-tracker.matches';
-const DATABASE_METADATA_KEY = 'football-prediction-tracker.database-metadata.json';
-const LEGACY_DATABASE_MIGRATION_KEY = 'football-prediction-tracker.legacy-database-migration-v1';
-const DATABASE_PREFIX = 'football-prediction-tracker.';
-const LEGACY_OPTA_STORAGE_KEY = 'football-prediction-tracker.opta-stats';
-const OPTA_STORAGE_PREFIX = 'football-prediction-tracker.opta-stats-';
+export const STORAGE_KEY = `${LOCAL_STORAGE_PREFIX}matches`;
+export const DATABASE_METADATA_KEY = `${LOCAL_STORAGE_PREFIX}database-metadata.json`;
+export const LEGACY_DATABASE_MIGRATION_KEY = `${LOCAL_STORAGE_PREFIX}legacy-database-migration-v1`;
+export const LEGACY_OPTA_STORAGE_KEY = `${LOCAL_STORAGE_PREFIX}opta-stats`;
+export const OPTA_STORAGE_PREFIX = `${LOCAL_STORAGE_PREFIX}opta-stats-`;
 export const DEFAULT_SEASON = '25/26';
 export const DEFAULT_MODEL = 'Last 5 Matches';
 export const LEGACY_MODEL = 'Legacy Model';
@@ -36,7 +36,7 @@ function normalizeMatch(match: Match): Match {
   };
 }
 
-function parseStoredMatches(raw: string | null): Match[] | null {
+export function parseStoredMatches(raw: string | null): Match[] | null {
   if (!raw) {
     return null;
   }
@@ -58,7 +58,7 @@ function uniqueValues(values: string[]): string[] {
   }, []);
 }
 
-function normalizeMetadata(metadata: Partial<PredictionDatabaseMetadata>): PredictionDatabaseMetadata {
+export function normalizeMetadata(metadata: Partial<PredictionDatabaseMetadata>): PredictionDatabaseMetadata {
   return {
     seasons: uniqueValues([...(metadata.seasons ?? []), ...DEFAULT_DATABASE_METADATA.seasons]),
     models: uniqueValues([...(metadata.models ?? []), ...DEFAULT_DATABASE_METADATA.models]),
@@ -132,8 +132,8 @@ export function databaseFileName(season = DEFAULT_SEASON, model = DEFAULT_MODEL)
   return `season-${slugifyDatabasePart(season)}-${slugifyDatabasePart(model)}.json`;
 }
 
-function matchDatabaseStorageKey(season = DEFAULT_SEASON, model = DEFAULT_MODEL): string {
-  return `${DATABASE_PREFIX}${databaseFileName(season, model)}`;
+export function matchDatabaseStorageKey(season = DEFAULT_SEASON, model = DEFAULT_MODEL): string {
+  return `${LOCAL_STORAGE_PREFIX}${databaseFileName(season, model)}`;
 }
 
 function isLegacyDefaultDatabase(season: string, model: string): boolean {
@@ -237,7 +237,7 @@ function optaCompetitionStorageKey(competition: string): string {
 }
 
 // Validate the saved competition wrapper before trusting browser storage.
-function readCompetitionStats(raw: string | null, fallbackCompetition: string): OptaCompetitionStats | null {
+export function readCompetitionStats(raw: string | null, fallbackCompetition: string): OptaCompetitionStats | null {
   if (!raw) {
     return null;
   }

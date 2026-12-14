@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Braces } from 'lucide-react';
+import { BackupExport } from './components/BackupExport';
 import { Dashboard } from './components/Dashboard';
 import { Filters } from './components/Filters';
 import { JsonMatchesEditor } from './components/JsonMatchesEditor';
@@ -152,7 +153,6 @@ export function App() {
 
   return (
     <main className="app-shell">
-      {/* App header keeps the global JSON editor available regardless of active tab. */}
       <header className="app-header">
         <div>
           <span className="eyebrow">
@@ -162,10 +162,13 @@ export function App() {
           <h1>Football Prediction Tracker</h1>
           <p>Compare your pre-match lines against final goals, shots, and shots on target.</p>
         </div>
-        <button type="button" className="secondary-button header-action" onClick={() => setJsonEditorOpen(true)}>
-          <Braces size={18} />
-          Edit JSON
-        </button>
+        <div className="header-actions">
+          <button type="button" className="secondary-button" onClick={() => setJsonEditorOpen(true)}>
+            <Braces size={18} />
+            Edit JSON
+          </button>
+          <BackupExport />
+        </div>
       </header>
 
       {/* Two-tab navigation preserves the original tracker while adding the Opta workflow. */}

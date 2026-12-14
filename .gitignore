@@ -32,6 +32,18 @@ Thumbs.db
 
 # Data
 src/data/database.json
+src/data/database-backup.json
+/data/
+backups/
+bettingtracker-localstorage-backup-*.json
+*-import-dry-run-report*.json
+*-import-apply-report*.json
+*.sqlite
+*.sqlite3
+*.db
+*-wal
+*-shm
+*-journal
 
 # VS Code
 .vscode/

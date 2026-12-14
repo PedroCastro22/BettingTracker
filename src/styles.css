@@ -39,7 +39,7 @@ button {
   padding: 28px 0 40px;
 }
 
-/* Header layout keeps the title and global JSON action aligned. */
+/* Header layout keeps the title and global actions aligned. */
 .app-header {
   display: flex;
   align-items: flex-end;
@@ -320,9 +320,21 @@ textarea {
   padding: 0 16px;
 }
 
-/* Header action should not shrink when the title area grows. */
-.header-action {
-  flex: 0 0 auto;
+.header-actions {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-header .backup-status {
+  font-size: 0.875rem;
+  margin-top: 6px;
+  max-width: 25ch;
+}
+
+.app-header .backup-status:empty {
+  margin: 0;
 }
 
 /* Tab bar switches between the original tracker and the Opta stats workflow. */
