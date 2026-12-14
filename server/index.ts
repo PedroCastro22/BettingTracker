@@ -3,6 +3,7 @@ import express from 'express';
 import type { Database } from 'better-sqlite3';
 import { openDatabase } from './database/connection.ts';
 import { migrate } from './database/migrate.ts';
+import { trackerRouter } from './api/routes.ts';
 
 const host = '127.0.0.1';
 
@@ -18,6 +19,7 @@ export function startServer(db: Database, port: number) {
       response.status(503).json({ status: 'unavailable' });
     }
   });
+  app.use('/api', trackerRouter(db));
   return app.listen(port, host);
 }
 

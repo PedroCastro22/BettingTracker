@@ -235,9 +235,9 @@ function profileRow(raw: unknown, competition?: string): ProfileRow {
   };
 }
 
-export function planBackup(backup: LocalStorageBackup) {
+export function planBackup(backupEntries: LocalStorageBackupEntry[]) {
   const issues: ImportIssue[] = [];
-  const entries = new Map(backup.entries.map((original): [string, StorageEntry] => {
+  const entries = new Map(backupEntries.map((original): [string, StorageEntry] => {
     const kind = entryKind(original.key);
     const entry: StorageEntry = { ...original, kind, disposition: kind === 'metadata' ? 'metadata' : 'archive-only' };
     if (kind === 'other') {

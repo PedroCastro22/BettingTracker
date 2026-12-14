@@ -6,7 +6,7 @@ BettingTracker is a browser-based football prediction and accuracy tracker. User
 
 The app is a React single-page application written in TypeScript and built by Vite. It uses React hooks and browser `localStorage`, plain CSS for layout and responsive styles, and `lucide-react` for icons. The lockfile resolves React and React DOM 19.2.5, Vite 8.0.10, `@vitejs/plugin-react` 6.0.1, TypeScript 6.0.3, `lucide-react` 1.9.0, `@types/react` 19.2.14 and `@types/react-dom` 19.2.3. The root manifest declares these under `dependencies`. [Package manifest](../package.json) · [Lockfile](../package-lock.json) · [Vite config](../vite.config.ts) · [Styles](../src/styles.css)
 
-Phase 2A adds a local Express backend and a versioned SQLite schema. The backend exposes a health endpoint on `127.0.0.1`, and the browser runs independently using `localStorage`. Phase 2B adds a browser backup download and SQLite history protections. Phase 2C adds a standalone historical import and reconciliation CLI. Application API routes and automated synchronisation are future work. The football-data proof of concept has a separate entry point. [Database design](DATABASE.md) · [Proof-of-concept findings](../scripts/football-data-poc/README.md)
+Phase 2A adds a local Express backend and a versioned SQLite schema. Phase 2B adds a browser backup download and SQLite history protections. Phase 2C adds a standalone historical import and reconciliation CLI. Phase 2D exposes the tracker REST API on `127.0.0.1`. The browser continues to use `localStorage`, with API integration planned for Phase 2E. The football-data proof of concept has a separate entry point. [Database design](DATABASE.md) · [Local API](API.md) · [Proof-of-concept findings](../scripts/football-data-poc/README.md)
 
 ## 2. Repository structure
 
@@ -19,7 +19,7 @@ Phase 2A adds a local Express backend and a versioned SQLite schema. The backend
 | [src/utils/predictions.ts](../src/utils/predictions.ts), [src/utils/seasonStats.ts](../src/utils/seasonStats.ts) | Shared prediction and evaluation functions, plus the incremental updates to imported shot averages. |
 | [src/data/competition.ts](../src/data/competition.ts), [src/data/sampleMatches.ts](../src/data/sampleMatches.ts) | Compile-time competition and team lists, and four example tracker rows used by the legacy collection fallback. |
 | [scripts/football-data-poc/index.ts](../scripts/football-data-poc/index.ts) | Independent CLI entry point. Its nearby modules implement data providers, audits and tests. The local `package.json` sets ES module mode. |
-| [server/](../server/) | Express entry point, SQLite connection, versioned SQL migration runner and legacy backup importer. |
+| [server/](../server/) | Local Express entry point and tracker API, SQLite connection, versioned SQL migration runner and legacy backup importer. |
 | [tests/](../tests/), [tsconfig.server.json](../tsconfig.server.json) | Backend, backup and historical import regression tests and separate Node.js type-checking for server code and tests. |
 | [tsconfig.json](../tsconfig.json), [tsconfig.app.json](../tsconfig.app.json), [vite.config.ts](../vite.config.ts) | Root TypeScript project reference, strict browser type-checking for `src`, and Vite React plugin configuration. |
 | [.github/](../.github/) | Issue templates and a GitHub Actions workflow that prefixes new issue titles with `BT-<number>`. This workflow performs issue housekeeping. |
@@ -58,6 +58,12 @@ index.html → main.tsx → App
 ### Backend foundation
 
 The backend opens its own configurable SQLite file, enables foreign keys and uses WAL for files. It applies versioned SQL migrations in a transaction before accepting requests. `GET /health` checks that the migration ledger is readable. The schema separates fixtures, provider observations, manual corrections, predictions and evaluations, and can archive original browser collections and team profiles. [Database design and commands](DATABASE.md)
+
+### Tracker API
+
+The route layer validates HTTP requests and serializes responses. Services validate relationships, evaluate predictions with the same functions as the browser and control transactions. Repositories use parameterized SQL for database reads and writes. The read API presents logical season/model collections alongside competition-specific seasons. It keeps prospective and retrospective accuracy in separate groups and retains legacy model labels with unknown versions. [API code](../server/api/) · [Endpoint contracts and browser mapping](API.md)
+
+Manual edits append prediction and result versions. Removing a prediction makes its revision inactive while preserving the underlying row and snapshots. Actuals remain prediction-scoped, so edits can preserve conflicting historical observations from two models. Competition-scoped team profiles support explicit revisions. Automatic incremental shot-average updates require known season and fixture coverage. [History and profile semantics](API.md#predictions-and-results)
 
 ### Keys and scoping
 

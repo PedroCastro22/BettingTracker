@@ -72,7 +72,7 @@ test('creates a file-backed database from empty state with WAL and all required 
   try {
     assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
     assert.equal(db.pragma('foreign_keys', { simple: true }), 1);
-    assert.equal(migrate(db), 3);
+    assert.equal(migrate(db), 4);
     const tables = db.prepare<[], { name: string }>(`
       SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name
     `).all();
@@ -80,6 +80,7 @@ test('creates a file-backed database from empty state with WAL and all required 
       'competitions', 'fixtures', 'legacy_imports', 'legacy_match_records', 'legacy_storage_entries', 'legacy_team_profiles',
       'match_statistics', 'models', 'official_predictions', 'prediction_results', 'predictions', 'schema_migrations',
       'season_teams', 'seasons', 'stat_corrections', 'sync_runs', 'teams',
+      'tracker_collections', 'tracker_prediction_entries', 'tracker_profile_revisions',
     ]);
   } finally {
     db.close();
@@ -146,7 +147,7 @@ test('upgrades a file-backed 001 database and preserves existing history and the
 
   const upgraded = openDatabase(path);
   try {
-    assert.equal(migrate(upgraded), 2);
+    assert.equal(migrate(upgraded), 3);
     assert.deepEqual(upgraded.prepare('SELECT * FROM schema_migrations WHERE version = 1').get(), originalMigration);
     assert.deepEqual(upgraded.prepare('SELECT filename FROM schema_migrations WHERE version = 2').get(),
       { filename: '002_history_integrity.sql' });

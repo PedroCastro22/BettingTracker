@@ -1,6 +1,6 @@
 # BettingTracker database
 
-BT-19 Phase 2A adds a local SQLite database, a migration command and a localhost health endpoint. The React application continues to use its existing `localStorage` collections. The schema starts empty, apart from the migration ledger. [Initial SQL migration](../server/database/migrations/001_initial_schema.sql) · [Architecture](ARCHITECTURE.md)
+BT-19 uses a local SQLite database with versioned migrations, a historical import and a localhost REST API. The React application continues to use its existing `localStorage` collections through Phase 2D. [Initial SQL migration](../server/database/migrations/001_initial_schema.sql) · [Architecture](ARCHITECTURE.md) · [API contract](API.md)
 
 Phase 2B adds a browser backup download and strengthens SQLite history protections. Phase 2C imports the downloaded JSON into SQLite and reconciles historical accuracy against the browser evaluator.
 
@@ -135,6 +135,18 @@ Migration `002_history_integrity.sql` makes a recorded supersession timestamp pe
 
 Migration `003_legacy_storage_text_encoding.sql` adds encoding flags to the legacy storage archive. Ordinary keys and values stay plain text. Keys and values containing NUL or an isolated UTF-16 surrogate are stored as JSON string literals, which can round-trip JavaScript strings exactly. For a field marked `json-string`, decode it with `JSON.parse`. Earlier archive entries default to `plain`. [Legacy storage text migration](../server/database/migrations/003_legacy_storage_text_encoding.sql)
 
+Migration `004_tracker_api.sql` adds three tables:
+
+| Table | Purpose |
+| --- | --- |
+| `tracker_collections` | Unique logical season/model label pairs, optional genuine model ID, optional archive links and the reversible archive flag. |
+| `tracker_prediction_entries` | Immutable collection membership with optional predecessor, recording time and reason. A unique predecessor link prevents two replacements of the same revision. |
+| `tracker_profile_revisions` | Append-only competition-scoped profile replacements with reason and recording time. The highest revision ID is current. |
+
+The migration runner registers existing imported pairs in the migration transaction. It uses the Phase 2C browser precedence rules to recover populated, empty and metadata-only collections from preserved keys. It then links their mapped predictions. New imports register collections in the import transaction. Original archive rows, prediction payloads, result snapshots and previous migration checksums remain intact. [Migration 004](../server/database/migrations/004_tracker_api.sql) · [Collection registration](../server/database/tracker-import-catalogue.ts)
+
+The tracker API checks fixture identity under an immediate transaction, using the season, ordered teams, date and any supplied kickoff. Fixture identities with missing kickoffs are treated as ambiguous when the other fields match. Prediction revisions and removals set the original revision's supersession time. The presence of a replacement link distinguishes a superseded tracker prediction from a removed one. Result corrections append prediction-scoped snapshots; the import reconciler continues reading the original snapshot by its earliest result ID. [REST write semantics](API.md#predictions-and-results)
+
 ## Browser backup
 
 1. Open BettingTracker on the browser profile and origin where you used the tracker. On an already open dashboard, **Export backup** sits next to **Edit JSON** and is available from both tabs.
@@ -209,7 +221,7 @@ The real Phase 2C export reconciled 131 predictions and 131 result snapshots acr
 
 `legacy_match_records` and `legacy_team_profiles` reference a storage entry and use a zero-based position unique within that entry. This preserves duplicate IDs and the original order. The raw rows retain unknown fields alongside dates, names, notes, actual scores, team-level stats and `seasonStatsApplied` markers. Model and season labels are retained at the collection or metadata level. When mapping is ambiguous or data fails the normalised constraints, a record can retain a `mapping_issue` and remain unmapped. Mapped legacy predictions link to one original row through the unique `legacy_match_record_id` and can retain the original `legacy_id`. A date-only fixture can have `legacy_date` with a NULL `kickoff_at`. Unknown generation timestamps, input snapshots and model versions stay NULL. The result snapshot can preserve original combined totals independently of the provider tables.
 
-Legacy team-profile rows can optionally link to a verified team. Their original attack and defence profiles, match counts and IDs stay in the archived JSON. The browser profiles are shared across collections and can lack a season or observation date, so the archive does not assign either. There are no permanent season-average or recent-form tables.
+Legacy team-profile rows can optionally link to a verified team. Their original attack and defence profiles, match counts and IDs stay in the archived JSON. The browser profiles are shared across collections and can lack a season or observation date, so the archive does not assign either. The API reads mapped competition-scoped profiles and can record explicit replacement sets at the same scope. Season averaging and contribution reversal need a separate baseline and ledger design. [Profile versioning](API.md#team-profiles)
 
 ## Remaining decisions
 

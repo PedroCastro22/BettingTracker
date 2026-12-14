@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Database } from 'better-sqlite3';
 import { openDatabase } from './connection.ts';
+import { registerImportedCollections } from './tracker-import-catalogue.ts';
 
 const migrationsPath = fileURLToPath(new URL('./migrations/', import.meta.url));
 
@@ -52,6 +53,11 @@ export function migrate(db: Database, directory = migrationsPath): number {
     for (const { version, filename, checksum, sql } of pending) {
       try {
         db.exec(sql);
+        if (filename === '004_tracker_api.sql') {
+          for (const { id } of db.prepare<[], { id: number }>('SELECT id FROM legacy_imports ORDER BY id').all()) {
+            registerImportedCollections(db, id);
+          }
+        }
         recordMigration.run(version, filename, checksum, new Date().toISOString());
       } catch (error) {
         throw new Error(`Migration ${filename} failed`, { cause: error });

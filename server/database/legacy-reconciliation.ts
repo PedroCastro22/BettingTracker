@@ -1,25 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Database } from 'better-sqlite3';
 import { parseStoredMatches } from '../../src/storage.ts';
-import type { Match, MatchPredictionResults, PredictionLine } from '../../src/types.ts';
-import { calculateAccuracy, calculateMatchResults } from '../../src/utils/predictions.ts';
+import type { Match, PredictionLine } from '../../src/types.ts';
+import { calculateMatchResults } from '../../src/utils/predictions.ts';
+import { accuracy, metrics } from '../accuracy.ts';
 import type { StorageEntry } from './legacy-backup.ts';
 import { identityLabel } from './legacy-records.ts';
-
-type Metric = keyof MatchPredictionResults;
-const metrics: Metric[] = ['goals', 'totalShots', 'shotsOnTarget', 'exactScoreline', 'combined'];
-
-function accuracy(matches: Match[]) {
-  const outcomes = matches.map(calculateMatchResults);
-  return Object.fromEntries(metrics.map((metric) => {
-    const { wins, total, percentage } = calculateAccuracy(matches, (results) => results[metric]);
-    return [metric, {
-      wins, losses: total - wins, settled: total, percentage,
-      pending: outcomes.filter((result) => result[metric] === 'pending').length,
-      notSelected: outcomes.filter((result) => result[metric] === 'not-selected').length,
-    }];
-  }));
-}
 
 type StoredMatch = {
   row_index: number;
@@ -71,7 +57,9 @@ function readMatches(db: Database, entryId: number): StoredMatch[] {
       r.sot_result AS shotsOnTarget, r.exact_score_result AS exactScoreline, r.combined_result AS combined
     FROM legacy_match_records lm
     LEFT JOIN predictions p ON p.legacy_match_record_id = lm.id
-    LEFT JOIN prediction_results r ON r.prediction_id = p.id AND r.superseded_at IS NULL
+    LEFT JOIN prediction_results r ON r.id = (
+      SELECT MIN(initial.id) FROM prediction_results initial WHERE initial.prediction_id = p.id
+    )
     LEFT JOIN fixtures f ON f.id = p.fixture_id
     LEFT JOIN seasons s ON s.id = f.season_id
     LEFT JOIN competitions c ON c.id = s.competition_id

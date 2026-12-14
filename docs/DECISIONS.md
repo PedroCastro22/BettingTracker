@@ -25,6 +25,12 @@
 - Use one baseline snapshot per database. An identical set of key/value strings is a retry. Changed content or another origin requires a separate target database until there is a reviewed merge policy. [Historical import](DATABASE.md#historical-import)
 - Identify a local fixture by competition, saved season label, date and ordered teams. Retain distinct predictions per logical collection, link profiles by competition-scoped names, and leave unavailable provider IDs, timestamps and model versions unknown. Reconcile with the browser evaluator inside the same transaction as the import. [Mapping and reconciliation](DATABASE.md#mapping-legacy-storage)
 
+## Implemented in Phase 2D
+
+- Store logical tracker collection identity separately from model version identity. Register archived legacy labels and empty pairs with the original browser selection rules. Manual entry records server time and provenance while leaving generation time and input cutoff unknown. [Collection identity and accuracy](API.md#collection-and-fixture-identity)
+- Revise predictions by appending a linked successor. Use supersession to hide removed predictions while retaining their snapshots. Manual actuals remain scoped to a prediction and corrections append result snapshots. Historical import reconciliation continues to use original actuals. [Revision and correction semantics](API.md#predictions-and-results)
+- Version competition-scoped profile replacements. Saving, revising or removing a prediction leaves profiles untouched because the imported averages do not establish the coverage needed to apply or reverse individual contributions. [Profile behaviour and pending decisions](API.md#deferred-decisions)
+
 ## Proposed for later phases
 
 - Compute averages from eligible raw match statistics rather than mutating shared imported profiles. Preserve legacy profiles as historical inputs.
@@ -34,4 +40,4 @@
 - Use feature branches, independent review, regression tests and CI. No automatic deployment.
 
 ## Open questions
-Browser and application API integration, routine backup location, merging changed exports, provider identity links, versioned model mapping, correction carry-forward, evaluation provenance policies, official-selection rules, sync frequency, provider terms for intended usage, and handling of provisional kickoff times.
+Browser API integration, bulk JSON diff and conflict handling, season-profile baseline coverage and fixture contribution records, routine backup location, merging changed exports, provider identity links, versioned model mapping, canonical corrections and carry-forward, official-selection rules, sync frequency, provider terms for intended usage, and handling of provisional kickoff times.

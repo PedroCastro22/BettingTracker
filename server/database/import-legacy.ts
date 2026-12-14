@@ -5,6 +5,7 @@ import { planBackup, type ImportIssue, type StorageEntry, type ValidatedBackup }
 import { identityLabel, storageTextEncoding } from './legacy-records.ts';
 import { reconcileCollection } from './legacy-reconciliation.ts';
 import { migrate } from './migrate.ts';
+import { registerImportedCollections } from './tracker-import-catalogue.ts';
 
 type ExistingImport = { id: number; source_key: string; export_sha256: string };
 type ArchivedEntry = {
@@ -249,7 +250,7 @@ function reconcileArchive(db: Database, entries: StorageEntry[], stored: Map<str
 }
 
 export function importLegacyBackup(db: Database, { backup, sha256 }: ValidatedBackup) {
-  const { entries, collections, issues } = planBackup(backup);
+  const { entries, collections, issues } = planBackup(backup.entries);
   const fixtures = collectFixtures(entries, issues);
   return db.transaction(() => {
     migrate(db);
@@ -278,6 +279,7 @@ export function importLegacyBackup(db: Database, { backup, sha256 }: ValidatedBa
         INSERT INTO legacy_imports (source_key, export_sha256, exported_at, imported_at) VALUES (?, ?, ?, ?)
       `).run(sourceKey, sha256, backup.exportedAt, now).lastInsertRowid);
       writeImport(db, importId, entries, fixtures, now);
+      registerImportedCollections(db, importId);
     }
     const stored = archiveEntries(db, importId);
     const storageEntries = reconcileArchive(db, entries, stored);
