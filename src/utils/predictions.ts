@@ -6,7 +6,7 @@ import type {
   OptaTeamStats,
   PredictionLine,
   PredictionResult,
-} from '../types';
+} from '../types.ts';
 
 // Display a prediction line in the compact text format used throughout the UI.
 export function formatLine(line?: PredictionLine): string {

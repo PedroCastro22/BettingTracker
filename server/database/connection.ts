@@ -5,7 +5,11 @@ import Database from 'better-sqlite3';
 
 const defaultDatabasePath = fileURLToPath(new URL('../../data/bettingtracker.sqlite', import.meta.url));
 
-export function openDatabase(path = process.env.BETTINGTRACKER_DB_PATH || defaultDatabasePath): Database.Database {
+export function configuredDatabasePath(): string {
+  return process.env.BETTINGTRACKER_DB_PATH || defaultDatabasePath;
+}
+
+export function openDatabase(path = configuredDatabasePath()): Database.Database {
   const inMemory = path === ':memory:';
   const filename = inMemory ? path : resolve(path);
   if (!inMemory) {

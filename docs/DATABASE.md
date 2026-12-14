@@ -2,7 +2,7 @@
 
 BT-19 Phase 2A adds a local SQLite database, a migration command and a localhost health endpoint. The React application continues to use its existing `localStorage` collections. The schema starts empty, apart from the migration ledger. [Initial SQL migration](../server/database/migrations/001_initial_schema.sql) · [Architecture](ARCHITECTURE.md)
 
-Phase 2B adds a browser backup download and strengthens SQLite history protections. Phase 2C will use the downloaded JSON as input to a separate importer.
+Phase 2B adds a browser backup download and strengthens SQLite history protections. Phase 2C imports the downloaded JSON into SQLite and reconciles historical accuracy against the browser evaluator.
 
 ## Run and inspect
 
@@ -12,15 +12,17 @@ Use Node.js 22.14 or a later 22.x release for the verified setup. The server and
 | --- | --- |
 | `npm ci` | Install the locked dependencies, including the native SQLite binding. |
 | `npm run db:migrate` | Open the configured database, apply pending migrations and close the connection. |
+| `npm run db:import -- --file "<backup-path>" --dry-run` | Validate, simulate the import and save a reconciliation report next to the backup. |
+| `npm run db:import -- --file "<backup-path>" --apply` | Import and reconcile the backup in a single SQLite transaction, then save the report next to the backup. |
 | `npm run server` | Apply pending migrations and start Express on `127.0.0.1:3001`. |
 | `curl.exe http://127.0.0.1:3001/health` | Return HTTP 200 with `{"status":"ok"}` when the migration ledger can be read. A database error or missing ledger returns HTTP 503 with `{"status":"unavailable"}`. |
 | `npm test` | Run the database, HTTP, browser backup and football-data tests. The backend tests use temporary or in-memory databases. The backup tests use mock storage. |
-| `npm run test:server` | Run just the database and HTTP tests. |
+| `npm run test:server` | Run the database, historical importer and HTTP tests. |
 | `npm run test:backup` | Run the browser backup unit tests. |
 | `npm run typecheck` | Check both the frontend and backend TypeScript projects. |
 | `npm run build` | Type-check and build the frontend. |
 
-In PowerShell, use `npm.cmd` if execution policy blocks `npm.ps1`. The commands below use a separate ignored database; set the same environment variable in the shell that starts the server to use it there too.
+In Windows PowerShell, use `npm.cmd` for commands that forward flags after `--`. The commands below use a separate ignored database. Set the same environment variable in the shell that starts the server to use it there too.
 
 ```powershell
 $env:BETTINGTRACKER_DB_PATH = '.cache/bt19-inspect.sqlite'
@@ -131,6 +133,8 @@ An immediate transaction locks before reading the ledger and covers the ledger a
 
 Migration `002_history_integrity.sql` makes a recorded supersession timestamp permanent on provider statistics, corrections, predictions, official selections and evaluation results. A current row can still receive its first valid supersession timestamp. A model referenced by any prediction keeps its ID, name, version, configuration JSON and creation timestamp, even after the prediction is superseded. `is_active` and `description` remain editable. Referenced model rows also reject deletion and replacement. [History integrity migration](../server/database/migrations/002_history_integrity.sql)
 
+Migration `003_legacy_storage_text_encoding.sql` adds encoding flags to the legacy storage archive. Ordinary keys and values stay plain text. Keys and values containing NUL or an isolated UTF-16 surrogate are stored as JSON string literals, which can round-trip JavaScript strings exactly. For a field marked `json-string`, decode it with `JSON.parse`. Earlier archive entries default to `plain`. [Legacy storage text migration](../server/database/migrations/003_legacy_storage_text_encoding.sql)
+
 ## Browser backup
 
 1. Open BettingTracker on the browser profile and origin where you used the tracker. On an already open dashboard, **Export backup** sits next to **Edit JSON** and is available from both tabs.
@@ -160,12 +164,44 @@ The exporter reads each `rawValue` as a string and serialises only the outer env
 
 Browser storage is scoped to the scheme, host, port and browser profile. For example, `http://localhost:5173` and `http://127.0.0.1:5173` have separate storage. The export can only capture what is still present at the time it runs. Close other tabs for the same origin before exporting a historical copy. `localStorage` has no transactional snapshot across keys, so concurrent writes can lead to an inconsistent view. The download status confirms that the download was requested. Check the browser's downloads to confirm that it saved the file.
 
-### Phase 2C importer requirements
+## Historical import
 
-- Validate the envelope format, supported version, timestamp, origin and unique string key/value entries before mapping records.
-- Archive every physical key and exact raw value before parsing the individual payloads. Preserve malformed and unknown entries and original row order, including duplicate IDs. Record issues for records that cannot be mapped safely.
-- Define the source namespace, digest and retry rules. Keep repeat imports idempotent, and define how a newer export from the same source is reconciled. The same data can be exported twice with different `exportedAt` values.
-- Preserve unknown generation times, model versions and statistical values. Verify record counts and historical accuracy by collection, and provide a rollback plan.
+Run from the repository root. The example targets an ignored SQLite file and uses an export outside the repository. The same commands work with the normal database path once you choose the target.
+
+```powershell
+$env:BETTINGTRACKER_DB_PATH = '.cache/bt19-history.sqlite'
+$backupPath = 'C:\path\to\bettingtracker-localstorage-backup-<timestamp>.json'
+npm.cmd run db:import -- --file "$backupPath" --dry-run
+npm.cmd run db:import -- --file "$backupPath" --apply
+```
+
+Windows PowerShell can resolve plain `npm` to `npm.ps1` and drop flags after the separator. If npm warns about an unknown CLI config named `--file` or the importer receives only the backup path, rerun the command with `npm.cmd` and keep the standalone `--`. On macOS and Linux, use `npm` in place of `npm.cmd`.
+
+Use exactly one mode. Dry run uses an in-memory database for an absent target. For an existing target it copies the database and any WAL or rollback journal to a temporary directory and checks the source file fingerprints before and after the copy. SQLite opens and recovers the copy, leaving the target and its sidecars untouched. If the target keeps changing, retry when writes settle. Apply takes an immediate transaction that covers any pending schema migrations, the archive, relational writes and reconciliation. Validation, conflicts and reconciliation failures return a non-zero exit code with an error.
+
+For `backup.json` the report is saved alongside it as `backup-import-dry-run-report.json` or `backup-import-apply-report.json`. Repeated runs add a number such as `-2` before `.json` to preserve earlier reports. The terminal shows the report path. The JSON contains the mode, status, totals, per-collection accuracy, physical key dispositions and mapping issues. The backup folder needs to be writable. If an apply commits and report saving fails, the CLI reports both outcomes. Fix the folder access and rerun the same apply to generate an `already-imported` report.
+
+### Validation and duplicate handling
+
+The importer validates UTF-8 JSON, the version 1 envelope, the export timestamp, the serialized browser origin and unique namespaced string keys with string values. It records the SHA-256 of the original file with its source origin. Version 1 has no embedded checksum. Archive reconciliation checks the exact string values against the supplied export and confirms row order and scope.
+
+The first import requires an empty domain database. Apply accepts one snapshot from one browser origin per database. An exact retry or another export from that origin with identical physical keys and raw values reports `already-imported`, even if its timestamp, envelope formatting or entry order differs. A changed, added or removed raw value, or a different origin, produces a conflict. To inspect another snapshot, select a different database path. This rule avoids guessing whether overlapping rows are new, edited or deleted.
+
+### Mapping legacy storage
+
+- Match collection labels come from browser metadata and defaults, using the browser’s key generator. The migration marker controls precedence between the old matches key, the default Legacy Model key and the original Last 5 Matches key. The importer follows the saved-data fallback and reports an empty collection when no saved rows can supply it. The browser’s starter examples are excluded. Redundant or shadowed physical rows are archived in order. Orphan keys and slug collisions are reported without assigning guessed labels.
+- Competitions and team names are matched case-insensitively after trimming, with teams scoped by competition. A fixture is identified within the import by competition, original season label, date and ordered home and away teams. Season labels stay as saved, such as `25/26`. Each active record keeps its original prediction ID, even when a collection repeats an ID. Each model collection gets separate predictions and results. Conflicting scores for a shared fixture remain in the respective result snapshots, with disputed fixture score fields left NULL.
+- The importer records only date-level fixture identity. Provider IDs, kickoff times, prediction generation times, input cutoffs and model versions stay NULL. Result rows record the evaluation time and their source row. Browser shot-total derivation is used when both team counts are available. Original supplied totals and other fields remain in the raw record. Unknown counts stay NULL and observed zeroes stay zero.
+- Each scoped profile collection keeps its competition label, including empty collections. Active team profiles link by scoped name. The flat profile array is also archived. It supplies team profiles only when there are no browser-readable scoped collections from the configured competitions. Its rows link only when the team name belongs to exactly one configured competition. Profile rows have no inferred season or observation date.
+- Malformed or unresolved records stay available in the archive, with row-level issues where the payload can be split into records. The report identifies unreadable collections and unrecognised keys. Browser-readable predictions that fail relational validation contribute to archive reconciliation and are reported separately from relational counts.
+
+### Reconciliation and recovery
+
+For each resolvable season/model collection the importer compares the source count and accuracy with predictions reconstructed from SQLite, using archived rows for explicitly unresolved predictions. The report also gives the relational-only counts and accuracy. The same browser evaluator and accuracy aggregation compare goals, shots, shots on target, exact score and combined results. Reconciliation checks wins, losses, pending, unselected, settled counts and rounded percentages, as well as the persisted per-row results. Equality at an over/under threshold is a loss. A pending selected line keeps the combined result pending.
+
+Failed applies roll back the entire transaction. A newly created SQLite file can remain empty after a failure. For a successful import you need to replace, keep that database for inspection and point the importer at a fresh path. If you need to restore a previously backed-up target, stop its writers and restore using your SQLite backup procedure. Retain the original browser export so you can repeat validation and recover the original localStorage entries.
+
+The real Phase 2C export reconciled 131 predictions and 131 result snapshots across 123 fixtures. It retained all 11 original keys, including the redundant 83-row match key, and linked 18 La Liga and 20 Serie A profiles. The Brasileirão collection was empty. The 18 older flat profiles were also archived. These counts describe the acceptance run rather than the import contract.
 
 ## Legacy compatibility
 
@@ -177,6 +213,6 @@ Legacy team-profile rows can optionally link to a verified team. Their original 
 
 ## Remaining decisions
 
-- The importer must resolve season, team, fixture and model mappings and define how to reconcile newer exports. Repeat-export identity in the schema covers identical exports. [Phase 2C importer requirements](#phase-2c-importer-requirements)
+- Future synchronisation needs a reviewed link from local fixture, team and competition identities to provider IDs. Later integration also needs a policy for linking legacy model labels to versioned models and for reconciling edits from overlapping snapshots.
 - Future history queries must scope by season and use the recorded prediction cutoff, confirmed fixture times, eligible completion and the observations available as of that cutoff. Fetch timestamps record local observation time. They cannot establish when a provider first published the data. Historical replay using later corrected observations belongs in retrospective accuracy. Provisional clocks and unknown availability need an explicit eligibility policy.
-- Future writers must define correction carry-forward, effective shot consistency, evaluation provenance, and who can select an official prediction. Immutable payloads and current-row uniqueness support the history; this phase implements no selection, evaluation or sync workflow.
+- Future writers must define correction carry-forward, effective shot consistency, evaluation provenance, and who can select an official prediction. Immutable payloads and current-row uniqueness support that history.

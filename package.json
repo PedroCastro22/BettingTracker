@@ -5,6 +5,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "server": "node --experimental-strip-types server/index.ts",
     "db:migrate": "node --experimental-strip-types server/database/migrate.ts",
+    "db:import": "node --disable-warning=ExperimentalWarning --experimental-strip-types server/database/import.ts",
     "test": "npm run test:server && npm run test:backup && npm run test:poc",
     "test:server": "node --experimental-strip-types --test tests/*.test.mts",
     "test:backup": "node --experimental-strip-types --test tests/backup/*.test.mts",
