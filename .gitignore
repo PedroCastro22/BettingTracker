@@ -35,6 +35,7 @@ src/data/database.json
 src/data/database-backup.json
 /data/
 backups/
+bettingtracker-localstorage-backup-*.json
 *.sqlite
 *.sqlite3
 *.db

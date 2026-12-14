@@ -1,5 +1,6 @@
 import { sampleMatches } from './data/sampleMatches';
 import { competitions, teamsByCompetition } from './data/competition';
+import { LOCAL_STORAGE_PREFIX } from './storageKeys';
 import type {
   Match,
   OptaCompetitionStats,
@@ -9,12 +10,11 @@ import type {
 } from './types';
 
 // LocalStorage keys are namespaced so match rows and Opta team profiles do not collide.
-const STORAGE_KEY = 'football-prediction-tracker.matches';
-const DATABASE_METADATA_KEY = 'football-prediction-tracker.database-metadata.json';
-const LEGACY_DATABASE_MIGRATION_KEY = 'football-prediction-tracker.legacy-database-migration-v1';
-const DATABASE_PREFIX = 'football-prediction-tracker.';
-const LEGACY_OPTA_STORAGE_KEY = 'football-prediction-tracker.opta-stats';
-const OPTA_STORAGE_PREFIX = 'football-prediction-tracker.opta-stats-';
+const STORAGE_KEY = `${LOCAL_STORAGE_PREFIX}matches`;
+const DATABASE_METADATA_KEY = `${LOCAL_STORAGE_PREFIX}database-metadata.json`;
+const LEGACY_DATABASE_MIGRATION_KEY = `${LOCAL_STORAGE_PREFIX}legacy-database-migration-v1`;
+const LEGACY_OPTA_STORAGE_KEY = `${LOCAL_STORAGE_PREFIX}opta-stats`;
+const OPTA_STORAGE_PREFIX = `${LOCAL_STORAGE_PREFIX}opta-stats-`;
 export const DEFAULT_SEASON = '25/26';
 export const DEFAULT_MODEL = 'Last 5 Matches';
 export const LEGACY_MODEL = 'Legacy Model';
@@ -133,7 +133,7 @@ export function databaseFileName(season = DEFAULT_SEASON, model = DEFAULT_MODEL)
 }
 
 function matchDatabaseStorageKey(season = DEFAULT_SEASON, model = DEFAULT_MODEL): string {
-  return `${DATABASE_PREFIX}${databaseFileName(season, model)}`;
+  return `${LOCAL_STORAGE_PREFIX}${databaseFileName(season, model)}`;
 }
 
 function isLegacyDefaultDatabase(season: string, model: string): boolean {

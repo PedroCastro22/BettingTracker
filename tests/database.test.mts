@@ -8,6 +8,8 @@ import { migrate } from '../server/database/migrate.ts';
 
 const at = '2026-01-01T12:00:00.000Z';
 const later = '2026-01-02T12:00:00.000Z';
+const latest = '2026-01-03T12:00:00.000Z';
+const historyTables = ['match_statistics', 'stat_corrections', 'predictions', 'official_predictions', 'prediction_results'];
 
 function temporaryDirectory(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), 'bettingtracker-test-'));
@@ -20,18 +22,48 @@ function database(t: TestContext, withFixture = false) {
   t.after(() => db.close());
   migrate(db);
   if (withFixture) {
-    db.exec(`
-      INSERT INTO competitions (id, name) VALUES (1, 'Test League');
-      INSERT INTO seasons (id, competition_id, name) VALUES (1, 1, '25/26');
-      INSERT INTO teams (id, name) VALUES (1, 'Home'), (2, 'Away'), (3, 'Other');
-      INSERT INTO season_teams VALUES (1, 1), (1, 2), (1, 3);
-    `);
-    db.prepare(`
-      INSERT INTO fixtures (id, season_id, home_team_id, away_team_id, provider, provider_fixture_id, created_at, updated_at)
-      VALUES (1, 1, 1, 2, 'pitchapi', 'fixture-1', ?, ?)
-    `).run(at, at);
+    seedFixture(db);
   }
   return db;
+}
+
+function seedFixture(db: ReturnType<typeof openDatabase>) {
+  db.exec(`
+    INSERT INTO competitions (id, name) VALUES (1, 'Test League');
+    INSERT INTO seasons (id, competition_id, name) VALUES (1, 1, '25/26');
+    INSERT INTO teams (id, name) VALUES (1, 'Home'), (2, 'Away'), (3, 'Other');
+    INSERT INTO season_teams VALUES (1, 1), (1, 2), (1, 3);
+  `);
+  db.prepare(`
+    INSERT INTO fixtures (id, season_id, home_team_id, away_team_id, provider, provider_fixture_id, created_at, updated_at)
+    VALUES (1, 1, 1, 2, 'pitchapi', 'fixture-1', ?, ?)
+  `).run(at, at);
+}
+
+function seedHistory(db: ReturnType<typeof openDatabase>) {
+  db.prepare(`
+    INSERT INTO match_statistics (fixture_id, team_id, provider, total_shots, fetched_at, updated_at)
+    VALUES (1, 1, 'pitchapi', 10, ?, ?)
+  `).run(at, at);
+  db.prepare(`
+    INSERT INTO stat_corrections (match_statistics_id, metric, original_value, corrected_value, source, reason, created_at)
+    VALUES (1, 'total_shots', 10, 12, 'opta', 'Manually verified', ?)
+  `).run(at);
+  db.prepare("INSERT INTO models (name, version, created_at) VALUES ('Example model', '1', ?)").run(at);
+  db.prepare(`
+    INSERT INTO predictions (fixture_id, model_id, predicted_home_goals, predicted_away_goals, prediction_type,
+      input_snapshot_json, input_cutoff_at, generated_at)
+    VALUES (1, 1, 2, 1, 'prospective', '{}', ?, ?)
+  `).run(at, at);
+  db.prepare(`
+    INSERT INTO official_predictions (prediction_id, fixture_id, model_id, prediction_type, selected_at)
+    VALUES (1, 1, 1, 'prospective', ?)
+  `).run(at);
+  db.prepare(`
+    INSERT INTO prediction_results (prediction_id, goals_result, shots_result, sot_result,
+      exact_score_result, combined_result, evaluated_at)
+    VALUES (1, 'win', 'not-selected', 'not-selected', 'win', 'win', ?)
+  `).run(at);
 }
 
 test('creates a file-backed database from empty state with WAL and all required tables', (t) => {
@@ -40,7 +72,7 @@ test('creates a file-backed database from empty state with WAL and all required 
   try {
     assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
     assert.equal(db.pragma('foreign_keys', { simple: true }), 1);
-    assert.equal(migrate(db), 1);
+    assert.equal(migrate(db), 2);
     const tables = db.prepare<[], { name: string }>(`
       SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name
     `).all();
@@ -68,6 +100,87 @@ test('repeated migration preserves its tracking row and existing data', (t) => {
   assert.equal(migrate(db), 0);
   assert.deepEqual(history.all(), original);
   assert.deepEqual(db.prepare('SELECT id FROM fixtures').all(), [{ id: 1 }]);
+});
+
+test('all history rows accept valid initial supersession and cannot be reopened or re-dated', (t) => {
+  const db = database(t, true);
+  seedHistory(db);
+
+  for (const table of historyTables) {
+    const supersede = db.prepare(`UPDATE ${table} SET superseded_at = ? WHERE id = 1`);
+    const row = db.prepare(`SELECT superseded_at FROM ${table} WHERE id = 1`);
+    assert.throws(() => supersede.run('2026-01-02'), /CHECK/, table);
+    assert.throws(() => supersede.run('2025-12-31T12:00:00.000Z'), /CHECK/, table);
+    assert.deepEqual(row.get(), { superseded_at: null }, table);
+    assert.equal(supersede.run(later).changes, 1, table);
+    assert.doesNotThrow(() => supersede.run(later), table);
+    assert.throws(() => supersede.run(null), /supersession cannot be changed/, table);
+    assert.throws(() => supersede.run(latest), /supersession cannot be changed/, table);
+    assert.deepEqual(row.get(), { superseded_at: later }, table);
+  }
+});
+
+test('upgrades a file-backed 001 database and preserves existing history and the 001 checksum', (t) => {
+  const directory = temporaryDirectory(t);
+  const initialMigrations = join(directory, 'migrations');
+  const path = join(directory, 'tracker.sqlite');
+  mkdirSync(initialMigrations);
+  writeFileSync(join(initialMigrations, '001_initial_schema.sql'),
+    readFileSync(new URL('../server/database/migrations/001_initial_schema.sql', import.meta.url)));
+
+  const initial = openDatabase(path);
+  let originalMigration: unknown;
+  let originalHistory: unknown[];
+  try {
+    assert.equal(migrate(initial, initialMigrations), 1);
+    seedFixture(initial);
+    seedHistory(initial);
+    for (const table of historyTables) {
+      initial.prepare(`UPDATE ${table} SET superseded_at = ?`).run(later);
+    }
+    originalMigration = initial.prepare('SELECT * FROM schema_migrations WHERE version = 1').get();
+    originalHistory = historyTables.map((table) => initial.prepare(`SELECT * FROM ${table}`).get());
+  } finally {
+    initial.close();
+  }
+
+  const upgraded = openDatabase(path);
+  try {
+    assert.equal(migrate(upgraded), 1);
+    assert.deepEqual(upgraded.prepare('SELECT * FROM schema_migrations WHERE version = 1').get(), originalMigration);
+    assert.deepEqual(upgraded.prepare('SELECT filename FROM schema_migrations WHERE version = 2').get(),
+      { filename: '002_history_integrity.sql' });
+    for (const [index, table] of historyTables.entries()) {
+      assert.deepEqual(upgraded.prepare(`SELECT * FROM ${table}`).get(), originalHistory[index], table);
+      assert.throws(() => upgraded.exec(`UPDATE ${table} SET superseded_at = NULL`), /supersession cannot be changed/, table);
+    }
+    assert.throws(() => upgraded.exec("UPDATE models SET version = '2' WHERE id = 1"), /Referenced model identity/);
+    assert.equal(migrate(upgraded), 0);
+  } finally {
+    upgraded.close();
+  }
+});
+
+test('locks referenced model identity and configuration while allowing administrative updates', (t) => {
+  const db = database(t, true);
+  seedHistory(db);
+  db.prepare('UPDATE predictions SET superseded_at = ? WHERE id = 1').run(later);
+
+  for (const [column, value] of Object.entries({ id: 3, name: 'Renamed', version: '2', configuration_json: '{"window":5}', created_at: later })) {
+    assert.throws(() => db.prepare(`UPDATE models SET ${column} = ? WHERE id = 1`).run(value), /Referenced model identity/, column);
+  }
+  assert.throws(() => db.exec('DELETE FROM models WHERE id = 1'), /Referenced model cannot be deleted or replaced/);
+  assert.throws(() => db.prepare(`
+    INSERT OR REPLACE INTO models (id, name, version, created_at) VALUES (1, 'Replacement', '1', ?)
+  `).run(at), /Referenced model cannot be deleted or replaced/);
+  assert.doesNotThrow(() => db.exec("UPDATE models SET is_active = 1, description = 'Reviewed', version = version WHERE id = 1"));
+  assert.deepEqual(db.prepare('SELECT name, version, configuration_json, is_active, description FROM models WHERE id = 1').get(),
+    { name: 'Example model', version: '1', configuration_json: '{}', is_active: 1, description: 'Reviewed' });
+
+  db.prepare("INSERT INTO models (id, name, version, created_at) VALUES (2, 'Draft', '1', ?)").run(at);
+  db.exec(`UPDATE models SET name = 'Revised draft', version = '2', configuration_json = '{"window":5}' WHERE id = 2`);
+  assert.deepEqual(db.prepare('SELECT name, version, configuration_json FROM models WHERE id = 2').get(),
+    { name: 'Revised draft', version: '2', configuration_json: '{"window":5}' });
 });
 
 test('foreign keys and fixture constraints protect season membership and match history', (t) => {

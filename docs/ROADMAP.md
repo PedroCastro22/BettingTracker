@@ -3,12 +3,15 @@
 ## Status
 - Phase 1A–1C: provider investigation, PitchAPI prototype and 23-fixture Opta validation complete.
 - Phase 1D: AI development setup in progress; AGENTS.md and architecture documentation exist.
-- Phase 2A is implemented on `feature/bt-19` for BT-19. The local Express backend, versioned SQLite schema and regression tests are ready for review.
+- Phase 2A is implemented on `feature/bt-19` for BT-19. The local Express backend and initial SQLite schema passed review and local database inspection.
+- Phase 2B is implemented on the same branch for review. It adds the browser backup download and migration 002 for history integrity.
 
 ## Phase 2 — Database migration
 Phase 2A provides a configurable database connection, versioned migrations and a database health endpoint. The schema stores fixtures, predictions, provider-stat revisions, corrections, official selections and evaluation inputs separately. Legacy tables can retain physical browser keys, raw payloads and team profiles, including unresolved records. The React app continues to use browser storage. [Database design](DATABASE.md)
 
-The remaining migration work will export all relevant browser storage keys, preserve an exact backup, map identities, import idempotently, compare record counts and accuracy per collection, and provide rollback. It will preserve unknown historical timestamps and model versions as unknown. Acceptance requires preserving records, lines and historical accuracy, a duplicate-free repeat import, and passing tests and a production build. CI checks remain pending.
+Phase 2B downloads a versioned JSON backup of all physical BettingTracker `localStorage` entries for the current browser origin, including orphaned and legacy keys. The backup preserves exact raw strings. Migration 002 protects recorded supersession timestamps and referenced model versions. [Browser backup and migrations](DATABASE.md)
+
+Phase 2C will validate and archive those backups, map identities, import idempotently, compare record counts and accuracy per collection, and provide rollback. It will preserve unknown historical timestamps and model versions as unknown. Acceptance requires preserving records, lines and historical accuracy, a duplicate-free repeat import, and passing tests and a production build. CI checks remain pending.
 
 ## Phase 3 — Synchronisation
 Reuse validated PitchAPI adapter. La Liga first; support competition/season configuration. Manual refresh and startup refresh proposed. Reconcile by provider ID, update schedules/status, fetch missing completed statistics and recheck recent corrections. Preserve nulls, raw provider values and audit trail. Keep credentials server-side. Acceptance: repeated refresh is idempotent; incomplete data retries safely; no duplicate fixtures.

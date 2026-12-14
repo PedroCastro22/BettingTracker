@@ -2,6 +2,8 @@
 
 BT-19 Phase 2A adds a local SQLite database, a migration command and a localhost health endpoint. The React application continues to use its existing `localStorage` collections. The schema starts empty, apart from the migration ledger. [Initial SQL migration](../server/database/migrations/001_initial_schema.sql) · [Architecture](ARCHITECTURE.md)
 
+Phase 2B adds a browser backup download and strengthens SQLite history protections. Phase 2C will use the downloaded JSON as input to a separate importer.
+
 ## Run and inspect
 
 Use Node.js 22.14 or a later 22.x release for the verified setup. The server and tests use Node's built-in TypeScript stripping and test runner. The locked `better-sqlite3` release requires Node.js 22 or later and uses a native binding. [Node.js TypeScript support](https://nodejs.org/download/release/v22.14.0/docs/api/typescript.html) · [better-sqlite3 release](https://github.com/WiseLibs/better-sqlite3/releases/tag/v13.2.0) · [Express requirements](https://expressjs.com/en/starter/installing/)
@@ -12,8 +14,9 @@ Use Node.js 22.14 or a later 22.x release for the verified setup. The server and
 | `npm run db:migrate` | Open the configured database, apply pending migrations and close the connection. |
 | `npm run server` | Apply pending migrations and start Express on `127.0.0.1:3001`. |
 | `curl.exe http://127.0.0.1:3001/health` | Return HTTP 200 with `{"status":"ok"}` when the migration ledger can be read. A database error or missing ledger returns HTTP 503 with `{"status":"unavailable"}`. |
-| `npm test` | Run the database, HTTP and existing football-data tests. The backend tests use temporary or in-memory databases. |
+| `npm test` | Run the database, HTTP, browser backup and football-data tests. The backend tests use temporary or in-memory databases. The backup tests use mock storage. |
 | `npm run test:server` | Run just the database and HTTP tests. |
+| `npm run test:backup` | Run the browser backup unit tests. |
 | `npm run typecheck` | Check both the frontend and backend TypeScript projects. |
 | `npm run build` | Type-check and build the frontend. |
 
@@ -126,6 +129,44 @@ Add consecutive SQL files under `server/database/migrations/`, beginning with `0
 
 An immediate transaction locks before reading the ledger and covers the ledger and every pending migration. It serialises concurrent runs. If any pending migration fails, SQLite rolls back the complete pending batch and the error identifies the failed file. An already migrated database has no pending work. The server runs migrations before listening. There is no down-migration or automatic backup command in Phase 2A.
 
+Migration `002_history_integrity.sql` makes a recorded supersession timestamp permanent on provider statistics, corrections, predictions, official selections and evaluation results. A current row can still receive its first valid supersession timestamp. A model referenced by any prediction keeps its ID, name, version, configuration JSON and creation timestamp, even after the prediction is superseded. `is_active` and `description` remain editable. Referenced model rows also reject deletion and replacement. [History integrity migration](../server/database/migrations/002_history_integrity.sql)
+
+## Browser backup
+
+1. Open BettingTracker on the browser profile and origin where you used the tracker. On an already open dashboard, **Export backup** sits next to **Edit JSON** and is available from both tabs.
+2. To capture storage before the tracker runs its normal startup writes or legacy migration, go directly to the same app URL with `?backup` appended, for example `http://127.0.0.1:5173/?backup`. This page only mounts the backup control. Use this route if regular tracker startup fails as well.
+3. Click **Export backup** and check the reported number of entries. Look for `bettingtracker-localstorage-backup-<UTC timestamp>.json` in the browser's downloads. The filename includes milliseconds. An empty export reports zero entries and creates no file. If the browser denies storage access or the download cannot start, the page reports the failure.
+
+### Version 1 format
+
+```json
+{
+  "format": "bettingtracker-localstorage-backup",
+  "version": 1,
+  "exportedAt": "2026-12-14T10:20:30.456Z",
+  "sourceOrigin": "http://127.0.0.1:5173",
+  "entries": [
+    {
+      "key": "football-prediction-tracker.season-25-26-last5.json",
+      "rawValue": "[]"
+    }
+  ]
+}
+```
+
+`exportedAt` is a UTC ISO timestamp for the backup. `sourceOrigin` is the browser origin. The exporter enumerates physical `localStorage` keys and includes every key beginning with the exact, case-sensitive prefix `football-prediction-tracker.`. It includes season/model metadata, all `season-*.json` prediction collections, all `opta-stats-*` competition profiles, the old `matches` and `opta-stats` keys, legacy migration markers and any other keys in that namespace. Orphaned season, model and competition keys are included. Keys outside that prefix are excluded. Entries sort by key in JavaScript's default UTF-16 code-unit order. [Backup types and construction](../src/storageBackup.ts)
+
+The exporter reads each `rawValue` as a string and serialises only the outer envelope. Parsing that envelope recovers the exact stored strings, including whitespace, malformed JSON, unknown fields, duplicate IDs, empty strings and empty collections. It performs no storage writes and sends nothing over the network. Git ignores files with the generated filename pattern. Keep the original downloaded file for the importer.
+
+Browser storage is scoped to the scheme, host, port and browser profile. For example, `http://localhost:5173` and `http://127.0.0.1:5173` have separate storage. The export can only capture what is still present at the time it runs. Close other tabs for the same origin before exporting a historical copy. `localStorage` has no transactional snapshot across keys, so concurrent writes can lead to an inconsistent view. The download status confirms that the download was requested. Check the browser's downloads to confirm that it saved the file.
+
+### Phase 2C importer requirements
+
+- Validate the envelope format, supported version, timestamp, origin and unique string key/value entries before mapping records.
+- Archive every physical key and exact raw value before parsing the individual payloads. Preserve malformed and unknown entries and original row order, including duplicate IDs. Record issues for records that cannot be mapped safely.
+- Define the source namespace, digest and retry rules. Keep repeat imports idempotent, and define how a newer export from the same source is reconciled. The same data can be exported twice with different `exportedAt` values.
+- Preserve unknown generation times, model versions and statistical values. Verify record counts and historical accuracy by collection, and provide a rollback plan.
+
 ## Legacy compatibility
 
 `legacy_imports` records the source namespace and SHA-256 digest of an export. The unique pair supports retrying an identical export without recording another import. An entry in `legacy_storage_entries` preserves the physical localStorage key and its exact raw value, including metadata keys, unscoped collections, profiles and unparseable values. The unique key is `(import_id, storage_key)`. `kind` is `matches`, `profiles`, `metadata` or `other`. Season and model labels can be recorded when known. The original metadata can preserve multiple UI labels that resolve to the same physical key.
@@ -136,6 +177,6 @@ Legacy team-profile rows can optionally link to a verified team. Their original 
 
 ## Remaining decisions
 
-- The importer must define source namespace and digest rules, capture an exact backup, reconcile newer exports with earlier ones, and resolve season, team, fixture and model mappings. It must compare counts and accuracy per collection and provide a rollback plan. Repeat-export identity in the schema covers identical exports; reconciliation of changed exports needs an explicit policy.
+- The importer must resolve season, team, fixture and model mappings and define how to reconcile newer exports. Repeat-export identity in the schema covers identical exports. [Phase 2C importer requirements](#phase-2c-importer-requirements)
 - Future history queries must scope by season and use the recorded prediction cutoff, confirmed fixture times, eligible completion and the observations available as of that cutoff. Fetch timestamps record local observation time. They cannot establish when a provider first published the data. Historical replay using later corrected observations belongs in retrospective accuracy. Provisional clocks and unknown availability need an explicit eligibility policy.
 - Future writers must define correction carry-forward, effective shot consistency, evaluation provenance, and who can select an official prediction. Immutable payloads and current-row uniqueness support the history; this phase implements no selection, evaluation or sync workflow.
