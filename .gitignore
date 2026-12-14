@@ -35,3 +35,6 @@ src/data/database.json
 
 # VS Code
 .vscode/
+
+# env
+.env.local
