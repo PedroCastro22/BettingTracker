@@ -9,9 +9,13 @@
 - Preserve raw provider statistics separately from manual corrections.
 - BT-19 (feature/bt-19) covers database migration and preparatory documentation.
 
-## Proposed design (confirm during Phase 2)
-- Retain React/TypeScript/Vite; introduce a local Node.js backend and SQLite rather than rewrite in Python. Framework and schema not yet approved.
-- Separate competition, season, team, fixture, provider statistics, prediction, evaluation/correction and import/sync records. Use stable provider identifiers scoped to provider; do not equate legacy row IDs with fixture IDs.
+## Implemented in Phase 2A
+
+- Retain React/TypeScript/Vite and browser storage. Add a separate local TypeScript/Express backend using better-sqlite3, parameterised SQL and versioned migrations.
+- Scope provider IDs to their provider and link legacy predictions to physical collection records. Store provider observations and evaluations as revisions. Record official selections per fixture, model version and prediction type. [Database schema and rationale](DATABASE.md)
+
+## Proposed for later phases
+
 - Export all physical localStorage keys before migration, including legacy keys and profiles. Preserve exact backup; do not invent timestamps or silently resolve ambiguous mappings. Verify original collection counts and accuracy, retain rollback.
 - Compute averages from eligible raw match statistics rather than mutating shared imported profiles. Preserve legacy profiles as historical inputs.
 - Refresh on demand and optionally at startup; hosting deferred. Poll schedule and missing/recent completed statistics rather than rely on an unavailable change cursor.
@@ -20,4 +24,4 @@
 - Use feature branches, independent review, regression tests and CI. No automatic deployment.
 
 ## Open questions
-Schema, migration UI/API, backup location, exact model mapping, correction/evaluation history, sync frequency, provider terms for intended usage, and handling of provisional kickoff times. Do not treat proposals as implemented functionality.
+Import UI/API, backup location, changed-export reconciliation, exact model mapping, correction carry-forward, evaluation provenance policies, official-selection rules, sync frequency, provider terms for intended usage, and handling of provisional kickoff times.

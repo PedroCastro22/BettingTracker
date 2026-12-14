@@ -32,6 +32,15 @@ Thumbs.db
 
 # Data
 src/data/database.json
+src/data/database-backup.json
+/data/
+backups/
+*.sqlite
+*.sqlite3
+*.db
+*-wal
+*-shm
+*-journal
 
 # VS Code
 .vscode/

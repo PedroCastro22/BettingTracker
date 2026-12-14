@@ -3,10 +3,12 @@
 ## Status
 - Phase 1A–1C: provider investigation, PitchAPI prototype and 23-fixture Opta validation complete.
 - Phase 1D: AI development setup in progress; AGENTS.md and architecture documentation exist.
-- Phase 2: database migration, story BT-19, branch feature/bt-19. Keep documentation and migration on this branch.
+- Phase 2A is implemented on `feature/bt-19` for BT-19. The local Express backend, versioned SQLite schema and regression tests are ready for review.
 
 ## Phase 2 — Database migration
-Design and approve schema before implementation. Proposed Node.js API and SQLite, retaining React/TypeScript. Export all browser storage keys before migration; preserve raw backup, original IDs, labels, predictions, actuals and profile data. Import idempotently, retain unresolved mappings, verify counts and accuracy per collection, and retain rollback/localStorage. Separate fixtures, predictions, provider statistics and corrections. Unknown historical prediction timestamps remain unknown. Add regression tests and CI checks. Acceptance: no lost records, no changed historical lines or accuracy, repeat import creates no duplicates, build and tests pass.
+Phase 2A provides a configurable database connection, versioned migrations and a database health endpoint. The schema stores fixtures, predictions, provider-stat revisions, corrections, official selections and evaluation inputs separately. Legacy tables can retain physical browser keys, raw payloads and team profiles, including unresolved records. The React app continues to use browser storage. [Database design](DATABASE.md)
+
+The remaining migration work will export all relevant browser storage keys, preserve an exact backup, map identities, import idempotently, compare record counts and accuracy per collection, and provide rollback. It will preserve unknown historical timestamps and model versions as unknown. Acceptance requires preserving records, lines and historical accuracy, a duplicate-free repeat import, and passing tests and a production build. CI checks remain pending.
 
 ## Phase 3 — Synchronisation
 Reuse validated PitchAPI adapter. La Liga first; support competition/season configuration. Manual refresh and startup refresh proposed. Reconcile by provider ID, update schedules/status, fetch missing completed statistics and recheck recent corrections. Preserve nulls, raw provider values and audit trail. Keep credentials server-side. Acceptance: repeated refresh is idempotent; incomplete data retries safely; no duplicate fixtures.
@@ -27,4 +29,4 @@ Use available seasons with strictly pre-kickoff inputs; label corrected historic
 Evaluate persistent storage, scheduled sync, backups, secrets and costs only after local workflow works. No paid service or deployment without approval.
 
 ## Cross-phase gates
-Read AGENTS.md and ARCHITECTURE.md; scope changes to current story; add tests, run build, document decisions and unresolved risks. Review before merge. Detailed schema and API contracts remain to be approved.
+Read AGENTS.md and ARCHITECTURE.md, scope changes to the current story, add tests, run the build, and document decisions and unresolved risks. Review before merge. Phase 2A documents the local schema and health contract. Application API and import contracts remain open.

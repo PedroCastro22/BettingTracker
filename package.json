@@ -2,17 +2,31 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "server": "node --experimental-strip-types server/index.ts",
+    "db:migrate": "node --experimental-strip-types server/database/migrate.ts",
+    "test": "npm run test:server && npm run test:poc",
+    "test:server": "node --experimental-strip-types --test tests/*.test.mts",
+    "test:poc": "node --experimental-strip-types --test scripts/football-data-poc/provider.test.ts scripts/football-data-poc/pitchapi.test.ts",
+    "typecheck": "npm run typecheck:app && npm run typecheck:server",
+    "typecheck:app": "tsc -b",
+    "typecheck:server": "tsc -p tsconfig.server.json"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "vite": "latest",
-    "typescript": "latest",
+    "@vitejs/plugin-react": "latest",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "latest"
+    "typescript": "latest",
+    "vite": "latest"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8"
+  }
 }

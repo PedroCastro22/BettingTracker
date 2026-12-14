@@ -6,7 +6,7 @@ BettingTracker is a browser-based football prediction and accuracy tracker. User
 
 The app is a React single-page application written in TypeScript and built by Vite. It uses React hooks and browser `localStorage`, plain CSS for layout and responsive styles, and `lucide-react` for icons. The lockfile resolves React and React DOM 19.2.5, Vite 8.0.10, `@vitejs/plugin-react` 6.0.1, TypeScript 6.0.3, `lucide-react` 1.9.0, `@types/react` 19.2.14 and `@types/react-dom` 19.2.3. The root manifest declares these under `dependencies`. [Package manifest](../package.json) · [Lockfile](../package-lock.json) · [Vite config](../vite.config.ts) · [Styles](../src/styles.css)
 
-The implemented Node.js entry point is a standalone TypeScript football-data proof of concept. The browser runs independently of it. The Node.js backend and SQLite migration are planned in the repository instructions. Automated synchronisation, an application API, accounts and shared storage are absent from the current implementation. [Repository instructions](../AGENTS.md) · [Proof-of-concept findings](../scripts/football-data-poc/README.md)
+Phase 2A adds a local Express backend and a versioned SQLite schema. The backend exposes a health endpoint on `127.0.0.1`, and the browser runs independently using `localStorage`. The football-data proof of concept remains a separate entry point. Browser data migration, application API routes and automated synchronisation are future work. [Database design](DATABASE.md) · [Proof-of-concept findings](../scripts/football-data-poc/README.md)
 
 ## 2. Repository structure
 
@@ -19,9 +19,11 @@ The implemented Node.js entry point is a standalone TypeScript football-data pro
 | [src/utils/predictions.ts](../src/utils/predictions.ts), [src/utils/seasonStats.ts](../src/utils/seasonStats.ts) | Shared prediction and evaluation functions, plus the incremental updates to imported shot averages. |
 | [src/data/competition.ts](../src/data/competition.ts), [src/data/sampleMatches.ts](../src/data/sampleMatches.ts) | Compile-time competition and team lists, and four example tracker rows used by the legacy collection fallback. |
 | [scripts/football-data-poc/index.ts](../scripts/football-data-poc/index.ts) | Independent CLI entry point. Its nearby modules implement data providers, audits and tests. The local `package.json` sets ES module mode. |
+| [server/](../server/) | Express entry point, SQLite connection and versioned SQL migration runner. |
+| [tests/](../tests/), [tsconfig.server.json](../tsconfig.server.json) | Backend regression tests and separate Node.js type-checking for server code and tests. |
 | [tsconfig.json](../tsconfig.json), [tsconfig.app.json](../tsconfig.app.json), [vite.config.ts](../vite.config.ts) | Root TypeScript project reference, strict browser type-checking for `src`, and Vite React plugin configuration. |
 | [.github/](../.github/) | Issue templates and a GitHub Actions workflow that prefixes new issue titles with `BT-<number>`. This workflow performs issue housekeeping. |
-| [.gitignore](../.gitignore) | Excludes generated frontend output (`dist/`), installed dependencies, local env files and `.cache/`. The ignored `src/data/database.json` path is also listed here, with no application reader or writer. |
+| [.gitignore](../.gitignore) | Excludes generated frontend output, installed dependencies, tool caches, local env files, the root data directory, SQLite files and sidecars, and backup directories. |
 
 ## 3. Frontend architecture
 
@@ -52,6 +54,10 @@ index.html → main.tsx → App
 `App` owns the available and selected seasons/models, active `matches`, `optaStats`, current edit, filters and modal visibility. When the season or model changes, an effect reloads the selected match collection and resets the edit and filters. Two independent effects persist match changes and profile changes. `handleSave` finds the previous row by ID, applies the season-profile update, then upserts the row. `handleDelete` removes an applied profile contribution when possible and deletes the row. The JSON replacement callback sets the match array directly. [App state and handlers](../src/App.tsx)
 
 ## 4. Data storage
+
+### Backend foundation
+
+The backend opens its own configurable SQLite file, enables foreign keys and uses WAL for files. It applies versioned SQL migrations in a transaction before accepting requests. `GET /health` checks that the migration ledger is readable. The schema separates fixtures, provider observations, manual corrections, predictions and evaluations, and can archive original browser collections and team profiles. [Database design and commands](DATABASE.md)
 
 ### Keys and scoping
 
@@ -241,22 +247,23 @@ Run commands from the repository root. `npm` in the examples can be replaced wit
 | --- | --- |
 | `npm ci` | Install the locked dependencies. |
 | `npm run dev` | Run Vite's development server bound to `127.0.0.1`. |
-| `npm exec -- tsc -b` | Type-check the `src` project referenced by `tsconfig.json`. |
+| `npm run typecheck` | Type-check the browser and backend projects. |
 | `npm run build` | Run the app type-check and build the static site into `dist/`. |
 | `npm run preview` | Use Vite to preview the production build on `127.0.0.1`. |
-| `node --experimental-strip-types --test scripts/football-data-poc/provider.test.ts scripts/football-data-poc/pitchapi.test.ts` | Run the two Node test files without live provider downloads. |
+| `npm run db:migrate` | Apply pending database migrations. |
+| `npm run server` | Start the local backend after applying pending migrations. |
+| `npm test` | Run the backend and football-data proof-of-concept regression suites without live provider downloads. |
 | `node --experimental-strip-types scripts/football-data-poc/index.ts --help` | Show CLI options. |
 | `node --experimental-strip-types scripts/football-data-poc/index.ts --provider pitchapi --offline --compare` | Recompute the comparison from existing PitchAPI and public-source snapshots. |
 
-The app's TypeScript configuration includes only `src`. A standalone check for the CLI can pass its `.ts` files explicitly to the existing TypeScript compiler. The command below uses Node 22 type declarations from an ignored prefix because the root manifest does not declare `@types/node`.
+The app's TypeScript configuration includes only `src`. The server configuration checks `server/` and `tests/`. A standalone check for the proof-of-concept CLI can pass its `.ts` files explicitly to the existing TypeScript compiler and use the installed Node 22 declarations.
 
 ```powershell
-npm.cmd install --prefix .cache/football-data-poc/typecheck --no-save --package-lock=false @types/node@22
 $pocFiles = Get-ChildItem scripts/football-data-poc -File -Filter '*.ts' | ForEach-Object { $_.FullName }
-npm.cmd exec -- tsc --ignoreConfig --noEmit --strict --skipLibCheck --target es2023 --lib esnext,dom --module esnext --moduleResolution bundler --allowImportingTsExtensions --types node --typeRoots .cache/football-data-poc/typecheck/node_modules/@types @pocFiles
+npm.cmd exec -- tsc --ignoreConfig --noEmit --strict --skipLibCheck --target es2023 --lib esnext,dom --module esnext --moduleResolution bundler --allowImportingTsExtensions --types node @pocFiles
 ```
 
-There are nine regression tests. `provider.test.ts` checks quoted CSV parsing, explicit zero, reschedule reconciliation, conflicting results, missing values and cutoff-aware aggregation. `pitchapi.test.ts` checks identity/kickoff/round normalisation, status handling, duplicate quarantine, full-match metric mapping, conflicting and missing stats, provider comparisons, retrospective cutoffs, and mocked cache, HTTP errors, authentication and throttling. The repo has no browser, React component, storage migration or end-to-end test suite. The issue-title GitHub workflow does not run tests. [Public-provider tests](../scripts/football-data-poc/provider.test.ts) · [PitchAPI tests](../scripts/football-data-poc/pitchapi.test.ts) · [Application TypeScript config](../tsconfig.app.json) · [GitHub workflow](../.github/workflows/auto-prefix-issue-title.yml)
+`provider.test.ts` checks quoted CSV parsing, explicit zero, reschedule reconciliation, conflicting results, missing values and cutoff-aware aggregation. `pitchapi.test.ts` checks identity/kickoff/round normalisation, status handling, duplicate quarantine, full-match metric mapping, conflicting and missing stats, provider comparisons, retrospective cutoffs, and mocked cache, HTTP errors, authentication and throttling. Backend tests cover migrations, database constraints, legacy record preservation and the localhost health endpoint. Browser and end-to-end tests are still absent. The issue-title GitHub workflow does not run tests. [Public-provider tests](../scripts/football-data-poc/provider.test.ts) · [PitchAPI tests](../scripts/football-data-poc/pitchapi.test.ts) · [Backend tests](../tests/) · [GitHub workflow](../.github/workflows/auto-prefix-issue-title.yml)
 
 **Environment.** The browser app needs no app-specific variables. Online PitchAPI CLI calls require `PITCHAPI_KEY` or the supported alias `PITCHAPI_API_KEY`. `pitchApiKey` checks the two names in the process environment first and then in the repository-root `.env.local`, preferring `PITCHAPI_KEY` within each location. `.env.local` and other private env files are ignored. The browser never imports the credential loader. [CLI configuration](../scripts/football-data-poc/pitch-config.ts) · [Git ignore rules](../.gitignore)
 
